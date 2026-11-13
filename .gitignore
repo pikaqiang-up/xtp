@@ -1,0 +1,9 @@
+CMakeFiles/
+CMakeCache.txt
+_deps/
+compile_commands.json
+CPackConfig.cmake
+CPackSourceConfig.cmake
+cmake_install.cmake
+Makefile
+xtp
