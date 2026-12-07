@@ -35,7 +35,68 @@ struct AudioPlayer::Impl {
 
     static void dataCallback(ma_device* pDevice, void* pOutput,
                              const void* pInput, ma_uint32 frameCount);
+
+    // 释放 cava 相关资源
+    void releaseCava();
+
+    // 释放解码器
+    void releaseDecoder();
+
+    // 清空播放状态
+    void resetPlaybackState();
+
+    // 把 cavacore 的输出写入供 UI 读取的 bars。
+    // 从音频回调中分离出来，便于单独维护和测试。
+    void setBars(uint32_t newPositionMs);
 };
+
+// ============ 资源清理 ============
+void AudioPlayer::Impl::releaseCava() {
+    if (cavaPlan) {
+        // cavacore 的 cava_destroy() 只释放 plan 内部资源，不释放 plan 本身。
+        cava_destroy(cavaPlan);
+        std::free(cavaPlan);
+        cavaPlan = nullptr;
+    }
+
+    cavaInput.clear();
+    cavaOutput.clear();
+}
+
+void AudioPlayer::Impl::releaseDecoder() {
+    if (decoderLoaded) {
+        ma_decoder_uninit(&decoder);
+        decoderLoaded = false;
+    }
+}
+
+void AudioPlayer::Impl::resetPlaybackState() {
+    std::lock_guard<std::mutex> lock(mtx);
+    bars.clear();
+    positionMs = 0;
+}
+
+void AudioPlayer::Impl::setBars(uint32_t newPositionMs) {
+    std::lock_guard<std::mutex> lock(mtx);
+
+    if (!cavaPlan) {
+        return;
+    }
+
+    // cavacore 的输出布局：先左声道所有 bar，再右声道所有 bar。
+    // 当前可视化只使用左声道（前 number_of_bars 个值）。
+    const size_t barCount = std::min(
+        {bars.size(),
+         static_cast<size_t>(cavaPlan->number_of_bars),
+         cavaOutput.size()});
+
+    for (size_t i = 0; i < barCount; ++i) {
+        const double value = std::clamp(cavaOutput[i], 0.0, 1.0);
+        bars[i] = static_cast<float>(value);
+    }
+
+    positionMs = newPositionMs;
+}
 
 // ============ 音频数据回调（运行在音频线程） ============
 void AudioPlayer::Impl::dataCallback(ma_device* pDevice, void* pOutput,
@@ -99,23 +160,8 @@ void AudioPlayer::Impl::dataCallback(ma_device* pDevice, void* pOutput,
                     : static_cast<uint32_t>(rawPos);
     }
 
-    // 5. 更新共享数据（临界区极短，对音频线程影响很小）
-    {
-        std::lock_guard<std::mutex> lock(self->mtx);
-
-        // cavacore 的输出布局：先左声道所有 bar，再右声道所有 bar。
-        // 当前可视化只使用左声道（前 number_of_bars 个值）。
-        const size_t barCount = std::min(
-            {self->bars.size(),
-             static_cast<size_t>(self->cavaPlan->number_of_bars),
-             self->cavaOutput.size()});
-
-        for (size_t i = 0; i < barCount; ++i) {
-            const double value = std::clamp(self->cavaOutput[i], 0.0, 1.0);
-            self->bars[i] = static_cast<float>(value);
-        }
-        self->positionMs = posMs;
-    }
+    // 5. 更新共享数据。
+    self->setBars(posMs);
 }
 
 // ============ 生命周期 ============
@@ -123,26 +169,18 @@ AudioPlayer::AudioPlayer() : impl_(std::make_unique<Impl>()) {}
 
 AudioPlayer::~AudioPlayer() {
     stop();
-
-    if (impl_->cavaPlan) {
-        // cavacore 的 cava_destroy() 只释放 plan 内部的资源，不释放 plan 本身。
-        // 参考其自带示例：cava_destroy(plan) 后还需要 free(plan)。
-        cava_destroy(impl_->cavaPlan);
-        std::free(impl_->cavaPlan);
-        impl_->cavaPlan = nullptr;
-    }
-
-    if (impl_->decoderLoaded) {
-        ma_decoder_uninit(&impl_->decoder);
-        impl_->decoderLoaded = false;
-    }
+    impl_->releaseCava();
+    impl_->releaseDecoder();
 }
 
 // ============ 加载 ============
 bool AudioPlayer::load(const std::string& filePath, int numBars) {
-    if (impl_->decoderLoaded || impl_->cavaPlan || impl_->deviceStarted) {
-        return false; // 简化：只允许 load 一次
-    }
+    // 允许重复加载：先停止并完全释放上一首的资源。
+    stop();
+    impl_->releaseCava();
+    impl_->releaseDecoder();
+    impl_->resetPlaybackState();
+
     if (numBars < 1) {
         return false;
     }
@@ -171,14 +209,18 @@ bool AudioPlayer::load(const std::string& filePath, int numBars) {
             std::free(impl_->cavaPlan);
             impl_->cavaPlan = nullptr;
         }
-        ma_decoder_uninit(&impl_->decoder);
+        impl_->releaseDecoder();
         return false;
     }
 
     impl_->numBars = impl_->cavaPlan->number_of_bars;
 
     // bars：给 UI 使用的每帧条形数。
-    impl_->bars.assign(static_cast<size_t>(impl_->numBars), 0.0f);
+    {
+        std::lock_guard<std::mutex> lock(impl_->mtx);
+        impl_->bars.assign(static_cast<size_t>(impl_->numBars), 0.0f);
+        impl_->positionMs = 0;
+    }
 
     // cavacore 输出缓冲区大小 = bar 数 * 声道数，不能只分配 bar 数。
     const size_t outputSamples =
@@ -191,7 +233,6 @@ bool AudioPlayer::load(const std::string& filePath, int numBars) {
         static_cast<size_t>(std::max(impl_->cavaPlan->input_buffer_size, 0));
     impl_->cavaInput.assign(inputSamples, 0.0);
 
-    impl_->positionMs = 0;
     impl_->decoderLoaded = true;
     return true;
 }

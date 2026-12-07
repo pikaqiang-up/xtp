@@ -102,7 +102,7 @@ int main(int argc, char *argv[]) {
   size_t play_id = 0;
   AudioPlayer audio_player;
   if (!music_list.empty()) {
-    if (!audio_player.load(music_list[0].path, 32)) {
+    if (!audio_player.load(music_list[0].path)) {
       cerr << "音频加载失败" << endl;
     }
     if (!audio_player.start()) {
@@ -112,20 +112,35 @@ int main(int argc, char *argv[]) {
 
   // TUI
   // 侧边栏
-  auto v_sidebar = Renderer([&] {
-    Elements v_music_list_rows;
-    for (size_t i = 0; i < music_list.size(); i++) {
+  vector<Component> song_select_buttons;
+  for (size_t i = 0; i < music_list.size(); i++) {
+    ButtonOption button_option = ButtonOption::Ascii();
+    button_option.transform = [&, i](const EntryState &state) {
+      Element e = text(state.label);
       if (i == play_id) {
-        v_music_list_rows.push_back(text(music_list[i].title) |
-                                    color(Color::Green));
-      } else {
-        v_music_list_rows.push_back(text(music_list[i].title));
+        e = e | color(Color::Green);
       }
-    }
-    return vbox(std::move(v_music_list_rows)) | frame |
-           size(WIDTH, ftxui::EQUAL, 20) | border;
+      if (state.focused) {
+        e = e | inverted;
+      }
+      return e;
+    };
+    song_select_buttons.push_back(Button(
+        music_list[i].title /* + "--" + music_list[i].artist*/,
+        [&, i] {
+          audio_player.stop();
+          audio_player.load(music_list[i].path);
+          audio_player.start();
+          play_id = i;
+        },
+        button_option));
+  }
+  auto v_song_menu = Container::Vertical(std::move(song_select_buttons));
+  auto v_sidebar = Renderer(v_song_menu, [&] {
+    return v_song_menu->Render() | yframe | size(WIDTH, ftxui::EQUAL, 30) |
+           border;
   });
-  // 可视化
+  // // 可视化
   auto v_music_visible = Renderer([&] {
     Elements v_gauges;
     auto data_col = audio_player.getVisualizerBars();
@@ -140,32 +155,21 @@ int main(int argc, char *argv[]) {
   auto v_lyrics = Renderer([&] {
     const auto &now_play = music_list[play_id].lyrics;
     Elements v_lyrics_ros;
-    // bool find_now_lyrics = false;
-    // for (size_t i = 0; i < now_play.size(); i++) {
-    //   if (!find_now_lyrics &&
-    //       now_play[i].start_time <= audio_player.getPositionMs()) {
-    //     v_lyrics_ros.push_back(text(now_play[i].lyrc) | color(Color::Green));
-    //     find_now_lyrics = true;
-    //   } else {
-    //     v_lyrics_ros.push_back(text(now_play[i].lyrc));
-    //   }
-    // }
     const uint32_t pos = audio_player.getPositionMs();
-    int current = -1;
-
+    size_t current = 0;
     for (size_t i = 0; i < now_play.size(); ++i) {
       if (now_play[i].start_time <= pos) {
-        current = static_cast<int>(i);
+        current = i;
       } else {
         break;
       }
     }
-
-    for (size_t i = 0; i < now_play.size(); ++i) {
-      if (static_cast<int>(i) == current) {
-        v_lyrics_ros.push_back(text(now_play[i].lyrc) | color(Color::Green));
+    for (size_t i = 0; i < now_play.size(); i++) {
+      if (i == current) {
+        v_lyrics_ros.push_back(text(now_play[i].lyrc) | hcenter |
+                               color(Color::Green) | focus);
       } else {
-        v_lyrics_ros.push_back(text(now_play[i].lyrc));
+        v_lyrics_ros.push_back(text(now_play[i].lyrc) | hcenter);
       }
     }
     return vbox(std::move(v_lyrics_ros)) | frame;
@@ -178,15 +182,31 @@ int main(int argc, char *argv[]) {
       data_progress = audio_player.getPositionMs() * 100 / play_now.length;
     }
     return hbox({text(to_string(data_progress) + "%") | size(WIDTH, EQUAL, 3),
-                 gaugeLeft(data_progress / 100.0f)});
+                 gaugeRight(data_progress / 100.0f)});
   });
   // 布局合并
-  auto v_root = Renderer([&] {
+  auto v_root = Renderer(v_sidebar, [&] {
     return window(text("xtp"),
                   vbox({hbox({v_sidebar->Render(), v_music_visible->Render(),
-                              v_lyrics->Render()})|yflex,
+                              v_lyrics->Render()}) |
+                            yflex,
                         v_progress_bar->Render() | size(HEIGHT, EQUAL, 1)}));
   });
+  bool song_play_toggle = true;
+  v_root = v_root | CatchEvent([&](Event e) {
+             if (e == Event::Character(' ')) {
+               if (song_play_toggle) {
+                 audio_player.stop();
+                 song_play_toggle = !song_play_toggle;
+               } else {
+                 audio_player.start();
+                 song_play_toggle = !song_play_toggle;
+               }
+               return true;
+             }
+             return false;
+             ;
+           });
   App v_app = App::Fullscreen();
   std::atomic<bool> quit = false;
   std::thread refresh_thread([&] {

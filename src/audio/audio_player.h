@@ -13,7 +13,8 @@ public:
     AudioPlayer(const AudioPlayer&) = delete;
     AudioPlayer& operator=(const AudioPlayer&) = delete;
 
-    // 加载音频文件并初始化 cavacore
+    // 加载音频文件并初始化 cavacore。
+    // 可以重复调用；重新加载前会自动停止播放并释放旧资源。
     // numBars: 可视化条数量（默认 64）
     bool load(const std::string& filePath, int numBars = 64);
 
