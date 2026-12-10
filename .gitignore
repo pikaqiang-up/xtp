@@ -7,4 +7,6 @@ CPackSourceConfig.cmake
 cmake_install.cmake
 Makefile
 xtp
+build/
 libcavacore.a
+.cache/
