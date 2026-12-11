@@ -3,6 +3,10 @@ cmake_minimum_required(VERSION 3.18)
 project(xterfusion_player)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# 统一使用 C++17（main.cpp 使用 std::filesystem，FTXUI/TagLib 也要求 17）
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 # URL 下载的依赖使用解压时间戳（CMake >= 3.24）
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
@@ -21,13 +25,16 @@ FetchContent_Declare(
 )
 FetchContent_Declare(
     lyra
-    GIT_REPOSITORY https://github.com/bfgroup/Lyra.git
+    # GitHub 加速镜像；官方地址 https://github.com/bfgroup/Lyra.git
+    GIT_REPOSITORY https://ghproxy.net/https://github.com/bfgroup/Lyra.git
     GIT_TAG 1.8.0
 )
 FetchContent_Declare(
     taglib
     # 官方发布包，已包含 utfcpp 子模块；源码仓库直接 clone 会缺 3rdparty/utfcpp
-    URL https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz
+    # 优先走国内 GitHub 加速镜像，官方地址作为回退
+    URL https://ghproxy.net/https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz
+        https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz
         https://taglib.org/releases/taglib-2.3.2.tar.gz
     URL_HASH SHA256=3ca2d8afaa7f1cf7f6ed10e511ebc368bfacd6dcaa3dbfa690b89e502e8963dc
 )
@@ -40,7 +47,8 @@ FetchContent_Declare(
 )
 FetchContent_Declare(
     cava
-    GIT_REPOSITORY https://github.com/karlstav/cava.git
+    # GitCode 上的 GitHub 镜像；官方地址 https://github.com/karlstav/cava.git
+    GIT_REPOSITORY https://gitcode.com/gh_mirrors/ca/cava.git
     GIT_TAG 1.0.0
     # 只下载源码；cava 自带 CMake 在 Windows 下会构建完整的 cava 程序并依赖 SDL/GLEW
     SOURCE_SUBDIR cmake/xtp-no-cava-cmake
@@ -92,6 +100,27 @@ file(GLOB_RECURSE SRC_DIR CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cxx"
 )
 add_executable(xtp ${SRC_DIR})
+
+# Windows 平台适配
+if(WIN32)
+    # 避免 windows.h 的 min/max 宏和冗余定义干扰 C++ 标准库
+    target_compile_definitions(xtp PRIVATE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _CRT_SECURE_NO_WARNINGS
+    )
+endif()
+
+# 源码中包含中文字符串，MSVC 需要显式按 UTF-8 解析
+if(MSVC)
+    target_compile_options(xtp PRIVATE /utf-8)
+endif()
+
+# MinGW 默认静态链接运行库，生成不依赖 libstdc++/libgcc/winpthread DLL 的 exe
+option(XTP_MINGW_STATIC "MinGW 下静态链接运行库（-static）" ON)
+if(MINGW AND XTP_MINGW_STATIC)
+    target_link_options(xtp PRIVATE -static)
+endif()
 
 target_include_directories(xtp PRIVATE ${TAGLIB_INCLUDE_DIRS})
 
