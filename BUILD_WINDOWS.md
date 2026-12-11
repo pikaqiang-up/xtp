@@ -1,7 +1,6 @@
-# Windows 编译指南
+# Windows 特别编译指南
 
 本项目是终端 TUI 程序，Windows 下推荐使用 **MSYS2 + MinGW-w64（UCRT64）** 工具链。
-当前源码使用了 GCC 的 `<bits/stdc++.h>` 和 `uint` 类型，MSVC 无法直接编译；如需使用 Visual Studio，请先参考文末的 [MSVC 说明](#8-msvc可选)。
 
 ## 1. 环境要求
 
@@ -28,6 +27,7 @@
 
    如果提示关闭终端，关闭后重新打开 UCRT64 终端，再执行一次 `pacman -Syu`。
 
+
 3. 安装编译工具和依赖：
 
    ```bash
@@ -37,6 +37,10 @@
        mingw-w64-ucrt-x86_64-ninja \
        git
    ```
+如果下载过慢，可以把官方源地址改为国内的清华源：
+```bash
+sed -i "s#https\?://mirror.msys2.org/#https://mirrors.tuna.tsinghua.edu.cn/msys2/#g" /etc/pacman.d/mirrorlist*
+```
 
 4. 确认工具链：
 
@@ -55,8 +59,8 @@
 
 ```bash
 cd /c/Projects
-git clone <仓库地址> xterfusion_player
-cd xterfusion_player
+git clone https://github.com/pikaqiang-up/xtp.git
+cd xtp
 ```
 
 ## 4. 配置与编译
@@ -78,25 +82,14 @@ cmake --build build
   ```
 
 ## 5. 运行
+建议在Windows Terminal中使用，cmd终端对中文和一些字符的支持有限。
 
-在 MSYS2 终端中：
+
+（将D:/Music改为你实际的目录，或者直接拖动文件到终端粘贴为路径）
 
 ```bash
 ./build/xtp.exe --help
 ./build/xtp.exe "D:/Music"
-```
-
-在 PowerShell 中：
-
-```powershell
-.\build\xtp.exe --help
-.\build\xtp.exe "D:\Music"
-```
-
-如果中文显示乱码，建议使用 **Windows Terminal**，并在 PowerShell 中执行：
-
-```powershell
-chcp 65001
 ```
 
 ## 6. 依赖镜像
@@ -114,7 +107,7 @@ CMakeLists.txt 中已经配置了国内镜像：
 
 如果配置阶段下载失败，可以：
 
-1. 删除对应的下载目录后重试：
+- 删除对应的下载目录后重试：
 
    ```bash
    rm -rf build/_deps/<name>-src build/_deps/<name>-subbuild
@@ -122,18 +115,6 @@ CMakeLists.txt 中已经配置了国内镜像：
    ```
 
    其中 `<name>` 为 `ftxui`、`miniaudio`、`cava`、`lyra`、`taglib` 或 `fftw3`。
-
-2. 使用本地已有的源码目录（离线构建）：
-
-   ```bash
-   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-       -DFETCHCONTENT_SOURCE_DIR_FTXUI=C:/deps/ftxui \
-       -DFETCHCONTENT_SOURCE_DIR_MINIAUDIO=C:/deps/miniaudio \
-       -DFETCHCONTENT_SOURCE_DIR_CAVA=C:/deps/cava \
-       -DFETCHCONTENT_SOURCE_DIR_LYRA=C:/deps/Lyra \
-       -DFETCHCONTENT_SOURCE_DIR_TAGLIB=C:/deps/taglib-2.3.2 \
-       -DFETCHCONTENT_SOURCE_DIR_FFTW3=C:/deps/fftw3-3.3.11
-   ```
 
    > `taglib` 的源码目录必须是官方 release 包（内含 `3rdparty/utfcpp`），直接 clone 的源码仓库缺少该子模块。
 
@@ -165,22 +146,3 @@ MSVC 和 MinGW 的构建目录不能混用。切换工具链时请删除旧的 `
 ### CMake 报 FFTW 的 `cmake_minimum_required` 策略错误
 
 请升级到 CMake 3.18 以上；CMakeLists.txt 已针对 FFTW 3.3.11 的旧策略做了兼容处理。
-
-## 8. MSVC（可选）
-
-当前源码不能直接被 MSVC 编译，使用前至少需要做以下修改：
-
-- 把 `src/main.cpp` 中的 `#include <bits/stdc++.h>` 替换为标准头文件；
-- 把 `MusicFile::length` 使用的非标准 `uint` 改为 `unsigned int` 或 `std::uint32_t`；
-- 含中文的文件名/路径建议使用 UTF-8 系统区域设置，或先使用纯英文路径测试。
-
-完成源码适配后，可以用 Visual Studio 2022 构建：
-
-```powershell
-cmake -S . -B build-msvc -G "Visual Studio 17 2022" -A x64
-cmake --build build-msvc --config Release
-```
-
-生成位置：`build-msvc\Release\xtp.exe`。
-
-CMakeLists.txt 已为 MSVC 添加 `/utf-8`，并定义了 `NOMINMAX`、`WIN32_LEAN_AND_MEAN`，避免 Windows 头文件宏冲突。

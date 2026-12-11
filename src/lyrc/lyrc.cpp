@@ -1,14 +1,15 @@
+// AIGC
 #include "lyrc.hpp"
 
 #include <taglib/tag.h>
-#include <taglib/tpropertymap.h>
-#include <taglib/mpegfile.h>
-#include <taglib/id3v2tag.h>
-#include <taglib/unsynchronizedlyricsframe.h>
-#include <taglib/flacfile.h>
-#include <taglib/vorbisfile.h>
-#include <taglib/opusfile.h>
-#include <taglib/xiphcomment.h>
+#include <taglib/toolkit/tpropertymap.h>
+#include <taglib/mpeg/mpegfile.h>
+#include <taglib/mpeg/id3v2/id3v2tag.h>
+#include <taglib/mpeg/id3v2/frames/unsynchronizedlyricsframe.h>
+#include <taglib/flac/flacfile.h>
+#include <taglib/ogg/vorbis/vorbisfile.h>
+#include <taglib/ogg/opus/opusfile.h>
+#include <taglib/ogg/xiphcomment.h>
 
 #include <algorithm>
 #include <sstream>

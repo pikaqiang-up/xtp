@@ -5,9 +5,40 @@
 #include <lyra/lyra.hpp>
 #include <taglib/fileref.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 using namespace std;
 using namespace ftxui;
 namespace fs = filesystem;
+
+// AIGC
+#ifdef _WIN32
+// MinGW 的 argv 是系统 ANSI 编码（中文 Windows 为 GBK / CP_ACP），而
+// std::filesystem::path 从 char* 构造时按 UTF-8 解析，GBK 字节里含非法
+// UTF-8 序列会抛出 "Illegal byte sequence"。先转 UTF-16 再构造 path。
+static fs::path fromNative(const string &s) {
+  int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, nullptr, 0);
+  wstring w(n > 0 ? n - 1 : 0, L'\0');
+  if (n > 0) MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, w.data(), n);
+  return fs::path(w);
+}
+
+// path::string() 在 Windows 返回 UTF-8，但 fopen / TagLib(char*) 都按
+// ANSI(CP_ACP) 解释路径，所以要转回 ANSI 字节再传给它们。
+static string toNative(const fs::path &p) {
+  const wstring w = p.wstring();
+  int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+  string s(n > 0 ? n - 1 : 0, '\0');
+  if (n > 0)
+    WideCharToMultiByte(CP_ACP, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
+  return s;
+}
+#else
+static fs::path fromNative(const string &s) { return fs::path(s); }
+static string toNative(const fs::path &p) { return p.string(); }
+#endif
 
 struct MusicFile {
   string path;
