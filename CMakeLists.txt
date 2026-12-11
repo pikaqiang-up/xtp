@@ -20,11 +20,6 @@ FetchContent_Declare(
     GIT_TAG 0.11.26
 )
 FetchContent_Declare(
-    kissfft
-    GIT_REPOSITORY https://github.com/mborgerding/kissfft.git
-    GIT_TAG 131.2.0
-)
-FetchContent_Declare(
     lyra
     GIT_REPOSITORY https://github.com/bfgroup/Lyra.git
     GIT_TAG 1.8.0
@@ -50,7 +45,7 @@ FetchContent_Declare(
     # 只下载源码；cava 自带 CMake 在 Windows 下会构建完整的 cava 程序并依赖 SDL/GLEW
     SOURCE_SUBDIR cmake/xtp-no-cava-cmake
 )
-FetchContent_MakeAvailable(ftxui miniaudio kissfft lyra)
+FetchContent_MakeAvailable(ftxui miniaudio lyra)
 
 # FFTW 3.3.11 的 CMakeLists 仍声明 cmake_minimum_required(3.0)，CMake 4.x 需要放宽策略版本。
 # 固定构建静态库并关闭测试，保证 Linux(gcc) 与 Windows(mingw) 行为一致。
@@ -106,7 +101,6 @@ target_link_libraries(xtp
         ftxui::dom
         ftxui::component
         miniaudio
-        kissfft::kissfft
         bfg::lyra
         cavacore
         tag

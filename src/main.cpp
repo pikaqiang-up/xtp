@@ -57,6 +57,7 @@ void addToMusicList(const fs::path &p) {
   music_list.push_back(t);
 }
 
+
 int main(int argc, char *argv[]) {
   // 解析参数
   string cli_opt_music_dir;
