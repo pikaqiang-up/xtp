@@ -12,6 +12,22 @@ private:
   static constexpr int kSidebarWidth = 32;
   static constexpr int kLyricsWidth = 32;
 
+  // 键盘焦点始终停留在侧边栏，控制栏只响应鼠标事件。
+  class RootContainer : public ComponentBase {
+  public:
+    explicit RootContainer(Components children) {
+      for (Component &child : children) {
+        Add(std::move(child));
+      }
+    }
+
+    Component ActiveChild() override {
+      return children().empty() ? nullptr : children().front();
+    }
+
+    void SetActiveChild(ComponentBase * /*child*/) override {}
+  };
+
   Audio &audio_;
   Config &config_;
   // 动画帧保存/回放（本分支功能）
@@ -139,7 +155,8 @@ private:
                                Button("暂停/播放", [&] { audio_.toggle(); }, ButtonOption::Ascii()),
                                Button("下一首", [&] { audio_.next(); }, ButtonOption::Ascii())});
     return Renderer(control_menu, [control_menu]() {
-      return hbox({control_menu->Render() | xflex}) |
+      // 与左侧栏同宽并水平居中，使控制栏和上方侧边栏对齐
+      return control_menu->Render() | hcenter |
              size(HEIGHT, EQUAL, 1);
     });
   }
@@ -148,6 +165,9 @@ private:
     return Renderer([&] {
       Elements v_gauges;
       auto data_col = frame_player_.active() ? frame_player_.bars() : audio_.getVisualizerBars();
+      for (auto &i : data_col) {
+        i = sqrt(i);
+      }
       const size_t n = data_col.size();
       for (size_t c = 0; c < n; ++c) {
         // 横向配色：纯色配色全列同色；渐变配色从左到右在色标间插值
@@ -235,7 +255,8 @@ public:
     lyrics_ = makeLyricsShow();
     progress_bar_ = makeProgressBar();
 
-    auto root_menu = Container::Vertical({sidebar_, control_bar_});
+    Component root_menu =
+        Make<RootContainer>(Components{sidebar_, control_bar_});
     root_ = Renderer(root_menu, [&] {
       syncSidebar();
       auto sidebar_column =
