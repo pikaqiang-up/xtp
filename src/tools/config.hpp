@@ -84,7 +84,9 @@ private:
   json default_conf = json::parse(R"({
     "default_playlist": 1,
     "theme_color": "Green",
-    "visual_palette": "Aurora"
+    "visual_palette": "Aurora",
+    "autoplay": false,
+    "splash_seconds": 10
   })");
   fs::path config_path;
   json config_json;
@@ -136,6 +138,8 @@ public:
   Color theme_color;
   string theme_color_name;
   string visual_palette_name;
+  bool autoplay;
+  int splash_seconds;
 
   Config(fs::path config_path) {
     this->config_path = config_path;
@@ -151,6 +155,17 @@ public:
     theme_color_name = readThemeColorName();
     theme_color = themeColorValue(theme_color_name);
     visual_palette_name = readVisualPaletteName();
+    autoplay = false;
+    if (config_json.contains("autoplay") &&
+        config_json["autoplay"].is_boolean()) {
+      autoplay = config_json["autoplay"].get<bool>();
+    }
+    splash_seconds = 10;
+    if (config_json.contains("splash_seconds") &&
+        config_json["splash_seconds"].is_number_integer()) {
+      splash_seconds = config_json["splash_seconds"].get<int>();
+      if (splash_seconds < 0) splash_seconds = 0;
+    }
   }
 
   int themeIndex() const {
@@ -195,6 +210,21 @@ public:
     update();
   }
 
+  // 修改启动后是否自动播放并写回 config.json
+  void setAutoplay(bool enabled) {
+    if (autoplay == enabled) return;
+    autoplay = enabled;
+    update();
+  }
+
+  // 修改开屏动画显示秒数（0 为关闭）并写回 config.json
+  void setSplashSeconds(int seconds) {
+    if (seconds < 0) seconds = 0;
+    if (splash_seconds == seconds) return;
+    splash_seconds = seconds;
+    update();
+  }
+
   // 频谱颜色：t=0 为左端，t=1 为右端；纯色配色返回同一颜色
   Color visualColorAt(float t) const {
     const auto &palettes = visualPalettes();
@@ -207,6 +237,8 @@ public:
     config_json["default_playlist"] = default_playlist;
     config_json["theme_color"] = theme_color_name;
     config_json["visual_palette"] = visual_palette_name;
+    config_json["autoplay"] = autoplay;
+    config_json["splash_seconds"] = splash_seconds;
     config_json.erase("color_scheme");
     ofstream out(config_path, ios::binary);
     out << config_json.dump(4);

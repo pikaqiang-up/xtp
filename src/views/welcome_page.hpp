@@ -10,8 +10,6 @@
 using namespace ftxui;
 
 class ViewPageWelcome {
-  static constexpr int kSplashDurationMs = 10000;
-
   Config &config_;
   std::chrono::steady_clock::time_point start_ =
       std::chrono::steady_clock::now();
@@ -21,6 +19,12 @@ class ViewPageWelcome {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now() - start_)
         .count();
+  }
+
+  long long splashDurationMs() const {
+    long long seconds = config_.splash_seconds;
+    if (seconds < 0) seconds = 0;
+    return seconds * 1000;
   }
 
   Element renderArt() const {
@@ -53,7 +57,7 @@ class ViewPageWelcome {
 
   int remainingSeconds() const {
     long long ms = elapsed();
-    long long left = kSplashDurationMs - ms;
+    long long left = splashDurationMs() - ms;
     if (left < 0) {
       left = 0;
     }
@@ -89,7 +93,7 @@ public:
 
   void restart() { start_ = std::chrono::steady_clock::now(); }
 
-  bool finished() const { return elapsed() >= kSplashDurationMs; }
+  bool finished() const { return elapsed() >= splashDurationMs(); }
 
   int countdownSeconds() const { return remainingSeconds(); }
 };

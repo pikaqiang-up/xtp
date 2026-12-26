@@ -9,9 +9,17 @@
 using namespace std;
 using namespace ftxui;
 
-// 设置页：查看并修改 config.json 中的默认歌单、主题颜色与可视化配色
+// 设置页：查看并修改 config.json 中的默认歌单、自动播放、开屏动画、主题颜色与可视化配色
 class ViewPageSettings {
 private:
+  enum ItemIndex {
+    kItemDefaultPlaylist = 0,
+    kItemAutoplay = 1,
+    kItemSplash = 2,
+    kItemThemeColor = 3,
+    kItemVisualPalette = 4,
+  };
+
   static constexpr int kSidebarWidth = 32;
   static constexpr int kPlaylistNameColumnWidth = 26;
   static constexpr int kPlaylistNameWidth = kPlaylistNameColumnWidth - 10;
@@ -22,8 +30,9 @@ private:
 
   Config &config_;
   PlayLists &playlists_;
-  vector<string> item_labels_ = {"默认歌单", "主题颜色", "可视化配色"};
-  int selected_ = 0; // 0：默认歌单，1：主题颜色，2：可视化配色
+  vector<string> item_labels_ = {"默认歌单", "自动播放", "开屏动画",
+                                 "主题颜色", "可视化配色"};
+  int selected_ = 0;
   int focused_panel_ = 0; // 0：左侧配置项，1：右侧具体配置
 
   vector<string> right_entries_;
@@ -54,9 +63,13 @@ private:
   }
 
   void resetRightSelection() {
-    if (selected_ == 0) {
+    if (selected_ == kItemDefaultPlaylist) {
       right_selected_ = currentDefaultPlaylistIndex();
-    } else if (selected_ == 1) {
+    } else if (selected_ == kItemAutoplay) {
+      right_selected_ = config_.autoplay ? 0 : 1;
+    } else if (selected_ == kItemSplash) {
+      right_selected_ = 0;
+    } else if (selected_ == kItemThemeColor) {
       right_selected_ = config_.themeIndex();
     } else {
       right_selected_ = config_.visualPaletteIndex();
@@ -69,7 +82,7 @@ private:
       prepared_panel_ = selected_;
       resetRightSelection();
     }
-    if (selected_ == 0) {
+    if (selected_ == kItemDefaultPlaylist) {
       playlist_tables_ = playlists_.getPlaylistTable();
       right_entries_.clear();
       playlist_song_counts_.clear();
@@ -80,7 +93,15 @@ private:
         playlist_song_counts_.push_back(
             playlists_.getSongsInPlaylist(table.id).size());
       }
-    } else if (selected_ == 1) {
+    } else if (selected_ == kItemAutoplay) {
+      playlist_tables_.clear();
+      playlist_song_counts_.clear();
+      right_entries_ = {"开启", "关闭"};
+    } else if (selected_ == kItemSplash) {
+      playlist_tables_.clear();
+      playlist_song_counts_.clear();
+      right_entries_ = {"显示时长"};
+    } else if (selected_ == kItemThemeColor) {
       playlist_tables_.clear();
       playlist_song_counts_.clear();
       const auto &colors = Config::themeColors();
@@ -112,7 +133,7 @@ private:
 
   void applyRightSelection() {
     prepareRightPanel();
-    if (selected_ == 0) {
+    if (selected_ == kItemDefaultPlaylist) {
       if (right_selected_ < 0 ||
           right_selected_ >= static_cast<int>(playlist_tables_.size())) {
         return;
@@ -121,7 +142,18 @@ private:
       if (id != config_.default_playlist) {
         config_.setDefaultPlaylist(id);
       }
-    } else if (selected_ == 1) {
+    } else if (selected_ == kItemAutoplay) {
+      if (right_selected_ < 0 || right_selected_ > 1) {
+        return;
+      }
+      const bool enabled = (right_selected_ == 0);
+      if (enabled != config_.autoplay) {
+        config_.setAutoplay(enabled);
+      }
+    } else if (selected_ == kItemSplash) {
+      // 开屏时长在右侧面板中通过左右方向键或 -/+ 即时调整
+      return;
+    } else if (selected_ == kItemThemeColor) {
       const auto &colors = Config::themeColors();
       if (right_selected_ < 0 ||
           right_selected_ >= static_cast<int>(colors.size())) {
@@ -169,6 +201,41 @@ private:
                            to_string(count) + " 首") |
                       dim;
     return hbox({std::move(name_el), std::move(meta_el)});
+  }
+
+  Element renderAutoplayEntry(const EntryState &state) const {
+    const bool is_on = (state.index == 0);
+    const bool current = (is_on == config_.autoplay);
+    const string name = string(state.focused ? "▶ " : "  ") +
+                        (is_on ? "开启" : "关闭") +
+                        (current ? "  ✓ 当前" : "");
+    Element name_el =
+        text(name) | bold | size(WIDTH, EQUAL, kColorNameColumnWidth);
+    if (state.active || current) {
+      name_el = name_el | color(config_.theme_color);
+    }
+    Element desc_el =
+        text(is_on ? "启动后自动播放" : "启动后不自动播放") | dim;
+    return hbox({std::move(name_el), std::move(desc_el)});
+  }
+
+  Element renderSplashEntry(const EntryState &state) const {
+    const bool enabled = config_.splash_seconds > 0;
+    const string value =
+        enabled ? to_string(config_.splash_seconds) + " 秒" : "关闭（0 秒）";
+    const string name = string(state.focused ? "▶ " : "  ") + "显示时长";
+    Element name_el =
+        text(name) | bold | size(WIDTH, EQUAL, kColorNameColumnWidth);
+    if (state.active) {
+      name_el = name_el | color(config_.theme_color);
+    }
+    Element value_el = text("◀  " + value + "  ▶");
+    if (enabled) {
+      value_el = value_el | bold | color(config_.theme_color);
+    } else {
+      value_el = value_el | bold | dim;
+    }
+    return hbox({std::move(name_el), std::move(value_el)});
   }
 
   Element renderThemeColorEntry(const EntryState &state) const {
@@ -229,7 +296,7 @@ private:
   Element makeRightPanel() {
     prepareRightPanel();
     Elements rows;
-    if (selected_ == 0) {
+    if (selected_ == kItemDefaultPlaylist) {
       rows.push_back(hbox({
           text("默认歌单") | bold | color(config_.theme_color),
           filler(),
@@ -248,7 +315,38 @@ private:
       } else {
         rows.push_back(right_menu_->Render() | yframe | yflex);
       }
-    } else if (selected_ == 1) {
+    } else if (selected_ == kItemAutoplay) {
+      rows.push_back(hbox({
+          text("自动播放") | bold | color(config_.theme_color),
+          filler(),
+          text(focused_panel_ == 1 ? "Enter 应用 · Esc 返回"
+                                   : "Enter 进入") | dim,
+      }));
+      rows.push_back(separator());
+      rows.push_back(hbox({
+          text("选项") | bold | size(WIDTH, EQUAL, kColorNameColumnWidth),
+          text("说明") | bold,
+      }));
+      rows.push_back(right_menu_->Render() | yframe | yflex);
+    } else if (selected_ == kItemSplash) {
+      rows.push_back(hbox({
+          text("开屏动画") | bold | color(config_.theme_color),
+          filler(),
+          text(focused_panel_ == 1 ? "←/→ 或 -/+ 调整 · Esc 返回"
+                                   : "Enter 进入") | dim,
+      }));
+      rows.push_back(separator());
+      rows.push_back(hbox({
+          text("项目") | bold | size(WIDTH, EQUAL, kColorNameColumnWidth),
+          text("设置") | bold,
+      }));
+      rows.push_back(right_menu_->Render());
+      rows.push_back(text(" "));
+      rows.push_back(text(" "));
+      rows.push_back(text("将时长设为 0 可关闭开屏动画") | dim);
+      rows.push_back(text("按键：←/→ 或 -/+ 调整，Esc 返回") | dim);
+      rows.push_back(filler());
+    } else if (selected_ == kItemThemeColor) {
       rows.push_back(hbox({
           text("主题颜色") | bold | color(config_.theme_color),
           filler(),
@@ -291,6 +389,21 @@ private:
       focused_panel_ = 0;
       return true;
     }
+    if (focused_panel_ == 1 && selected_ == kItemSplash) {
+      if (event == Event::ArrowLeft || event == Event::Character('-') ||
+          event == Event::Character('_')) {
+        config_.setSplashSeconds(config_.splash_seconds - 1);
+        return true;
+      }
+      if (event == Event::ArrowRight || event == Event::Character('+') ||
+          event == Event::Character('=')) {
+        config_.setSplashSeconds(config_.splash_seconds + 1);
+        return true;
+      }
+      if (event == Event::Return) {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -313,10 +426,16 @@ public:
     MenuOption right_option = MenuOption::Vertical();
     right_option.focused_entry = Ref<int>(&right_focused_entry_);
     right_option.entries_option.transform = [this](const EntryState &state) {
-      if (selected_ == 0) {
+      if (selected_ == kItemDefaultPlaylist) {
         return renderPlaylistEntry(state);
       }
-      if (selected_ == 1) {
+      if (selected_ == kItemAutoplay) {
+        return renderAutoplayEntry(state);
+      }
+      if (selected_ == kItemSplash) {
+        return renderSplashEntry(state);
+      }
+      if (selected_ == kItemThemeColor) {
         return renderThemeColorEntry(state);
       }
       return renderVisualPaletteEntry(state);

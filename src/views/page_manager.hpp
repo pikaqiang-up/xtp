@@ -151,6 +151,11 @@ public:
         settings_page_(config, playlists),
         helper_page_(config),
         welcome_page_(config) {
+      if (config_.splash_seconds <= 0) {
+        active_page_ = static_cast<int>(Page::Playing);
+        visible_page_.store(active_page_);
+        startAutoplayIfNeeded();
+      }
       Component tabs = Container::Tab(
           {playing_page_.load(), playlist_page_.load(), settings_page_.load(),
            welcome_page_.load()},
@@ -164,11 +169,11 @@ public:
                           helper_page_.visiblePtr()),
                     theme_modal, &theme_visible_) |
               CatchEvent([this](Event e) {
-      // 开屏：3 秒后自动进入播放页；任意键提前跳过；q 退出
+      // 开屏：到时后自动进入播放页；任意键提前跳过；q 退出
       if (active_page_ == static_cast<int>(Page::Splash)) {
         if (e == Event::Custom) {
           if (welcome_page_.finished()) {
-            switchTo(Page::Playing);
+            finishSplash();
           }
           return true;
         }
@@ -176,7 +181,7 @@ public:
           requestQuit();
           return true;
         }
-        switchTo(Page::Playing);
+        finishSplash();
         return true;
       }
       // 歌曲播放结束：在界面线程按当前播放模式自动切歌/循环
@@ -280,6 +285,17 @@ public:
   void switchTo(Page page) {
     active_page_ = static_cast<int>(page);
     visible_page_.store(active_page_);
+  }
+
+  void startAutoplayIfNeeded() {
+    if (config_.autoplay && !audio_.is_playing && !audio_.music_list.empty()) {
+      audio_.toggle();
+    }
+  }
+
+  void finishSplash() {
+    switchTo(Page::Playing);
+    startAutoplayIfNeeded();
   }
 
   // 刷新线程约 10fps 调用：播放页帧逻辑不因切页而停止，歌单页可选刷新
