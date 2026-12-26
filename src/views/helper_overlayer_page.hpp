@@ -11,7 +11,7 @@ using namespace ftxui;
 // 快捷键帮助浮动页：按 ? 打开，按 ? 或 Esc 关闭。
 class ViewPageHelperOverlayer {
 private:
-  static constexpr int kOverlayWidth = 52;
+  static constexpr int kOverlayWidth = 70;
 
   struct Category {
     string name;
@@ -32,7 +32,7 @@ private:
              {"F1 - F3", "播放页/歌单页/设置页"},
              {"q", "退出播放器（搜索输入时先按 Esc）"},
              {"?", "打开/关闭本帮助"},
-             {"t", "配色主题弹层：↑/↓ 选择，Enter 应用，Esc 取消"},
+             {"t", "主题设置弹层：↑/↓ 选择，←/→ 切换分类，Enter 应用，Esc 取消"},
          }},
         {"播放页",
          {
@@ -80,11 +80,11 @@ private:
     table.push_back(separator());
     for (const auto &category : categories()) {
       table.push_back(text("【" + category.name + "】") | bold |
-                      color(config_.color_scheme));
+                      color(config_.theme_color));
       for (const auto &row : category.rows) {
         table.push_back(hbox({
-            text(row.first) | bold | color(config_.color_scheme) |
-                size(WIDTH, EQUAL, 10),
+            text(row.first) | bold | color(config_.theme_color) |
+                size(WIDTH, EQUAL, 20),
             paragraph(row.second) | xflex,
         }));
       }
@@ -94,7 +94,7 @@ private:
     rows.push_back(vbox(std::move(table)));
     rows.push_back(separator());
     rows.push_back(text("?/Esc 关闭") | dim);
-    return window(text("快捷键帮助") | bold | color(config_.color_scheme),
+    return window(text("快捷键帮助") | bold | color(config_.theme_color),
                   vbox(std::move(rows))) |
            size(WIDTH, EQUAL, kOverlayWidth);
   }

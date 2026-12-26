@@ -9,19 +9,21 @@
 using namespace std;
 using namespace ftxui;
 
-// 设置页：查看并修改 config.json 中的默认歌单与配色主题
+// 设置页：查看并修改 config.json 中的默认歌单、主题颜色与可视化配色
 class ViewPageSettings {
 private:
   static constexpr int kSidebarWidth = 32;
   static constexpr int kPlaylistNameColumnWidth = 26;
   static constexpr int kPlaylistNameWidth = kPlaylistNameColumnWidth - 10;
-  static constexpr int kThemeNameColumnWidth = 20;
+  static constexpr int kColorNameColumnWidth = 20;
+  static constexpr int kPaletteKindColumnWidth = 8;
+  static constexpr int kSwatchCount = 12;
   static constexpr size_t kPlaylistScrollSlot = 400000;
 
   Config &config_;
   PlayLists &playlists_;
-  vector<string> item_labels_ = {"默认歌单", "配色主题"};
-  int selected_ = 0; // 0：默认歌单，1：配色主题
+  vector<string> item_labels_ = {"默认歌单", "主题颜色", "可视化配色"};
+  int selected_ = 0; // 0：默认歌单，1：主题颜色，2：可视化配色
   int focused_panel_ = 0; // 0：左侧配置项，1：右侧具体配置
 
   vector<string> right_entries_;
@@ -54,8 +56,10 @@ private:
   void resetRightSelection() {
     if (selected_ == 0) {
       right_selected_ = currentDefaultPlaylistIndex();
-    } else {
+    } else if (selected_ == 1) {
       right_selected_ = config_.themeIndex();
+    } else {
+      right_selected_ = config_.visualPaletteIndex();
     }
     right_focused_entry_ = right_selected_;
   }
@@ -76,14 +80,23 @@ private:
         playlist_song_counts_.push_back(
             playlists_.getSongsInPlaylist(table.id).size());
       }
+    } else if (selected_ == 1) {
+      playlist_tables_.clear();
+      playlist_song_counts_.clear();
+      const auto &colors = Config::themeColors();
+      right_entries_.clear();
+      right_entries_.reserve(colors.size());
+      for (const auto &color : colors) {
+        right_entries_.push_back(color.name);
+      }
     } else {
       playlist_tables_.clear();
       playlist_song_counts_.clear();
-      const auto &themes = Config::themes();
+      const auto &palettes = Config::visualPalettes();
       right_entries_.clear();
-      right_entries_.reserve(themes.size());
-      for (const auto &theme : themes) {
-        right_entries_.push_back(theme.name);
+      right_entries_.reserve(palettes.size());
+      for (const auto &palette : palettes) {
+        right_entries_.push_back(palette.name);
       }
     }
 
@@ -108,14 +121,23 @@ private:
       if (id != config_.default_playlist) {
         config_.setDefaultPlaylist(id);
       }
-    } else {
-      const auto &themes = Config::themes();
+    } else if (selected_ == 1) {
+      const auto &colors = Config::themeColors();
       if (right_selected_ < 0 ||
-          right_selected_ >= static_cast<int>(themes.size())) {
+          right_selected_ >= static_cast<int>(colors.size())) {
         return;
       }
-      if (themes[right_selected_].name != config_.color_scheme_name) {
-        config_.setColorScheme(right_selected_);
+      if (colors[right_selected_].name != config_.theme_color_name) {
+        config_.setThemeColor(right_selected_);
+      }
+    } else {
+      const auto &palettes = Config::visualPalettes();
+      if (right_selected_ < 0 ||
+          right_selected_ >= static_cast<int>(palettes.size())) {
+        return;
+      }
+      if (palettes[right_selected_].name != config_.visual_palette_name) {
+        config_.setVisualPalette(right_selected_);
       }
     }
   }
@@ -139,9 +161,9 @@ private:
         }) |
         size(WIDTH, EQUAL, kPlaylistNameColumnWidth);
     if (state.active) {
-      name_el = name_el | bold | color(config_.color_scheme);
+      name_el = name_el | bold | color(config_.theme_color);
     } else if (current) {
-      name_el = name_el | color(config_.color_scheme);
+      name_el = name_el | color(config_.theme_color);
     }
     Element meta_el = text("ID: " + to_string(table.id) + " · " +
                            to_string(count) + " 首") |
@@ -149,36 +171,55 @@ private:
     return hbox({std::move(name_el), std::move(meta_el)});
   }
 
-  Element renderThemeEntry(const EntryState &state) const {
-    const auto &themes = Config::themes();
+  Element renderThemeColorEntry(const EntryState &state) const {
+    const auto &colors = Config::themeColors();
     if (state.index < 0 ||
-        state.index >= static_cast<int>(themes.size())) {
+        state.index >= static_cast<int>(colors.size())) {
       return text("");
     }
-    const auto &theme = themes[state.index];
-    const bool current = theme.name == config_.color_scheme_name;
-    const string name = string(state.focused ? "▶ " : "  ") + theme.name +
+    const auto &entry = colors[state.index];
+    const bool current = entry.name == config_.theme_color_name;
+    const string name = string(state.focused ? "▶ " : "  ") + entry.name +
                         (current ? "  ✓ 当前" : "");
-    Element name_el = text(name) | bold | color(theme.accent) |
-                      size(WIDTH, EQUAL, kThemeNameColumnWidth);
+    Element name_el = text(name) | bold | color(entry.color) |
+                      size(WIDTH, EQUAL, kColorNameColumnWidth);
 
     Elements swatches;
-    for (int s = 0; s < 12; ++s) {
-      const float t = s / 11.0f;
-      Color c;
-      if (t <= 0.5f) {
-        c = Color::Interpolate(t * 2.0f, theme.low, theme.mid);
-      } else {
-        c = Color::Interpolate((t - 0.5f) * 2.0f, theme.mid, theme.high);
-      }
-      swatches.push_back(text("█") | color(c));
+    for (int s = 0; s < kSwatchCount; ++s) {
+      swatches.push_back(text("█") | color(entry.color));
     }
     return hbox({std::move(name_el), hbox(std::move(swatches))});
   }
 
+  Element renderVisualPaletteEntry(const EntryState &state) const {
+    const auto &palettes = Config::visualPalettes();
+    if (state.index < 0 ||
+        state.index >= static_cast<int>(palettes.size())) {
+      return text("");
+    }
+    const auto &palette = palettes[state.index];
+    const bool current = palette.name == config_.visual_palette_name;
+    const string name = string(state.focused ? "▶ " : "  ") + palette.name +
+                        (current ? "  ✓ 当前" : "");
+    const Color label_color =
+        palette.colorAt(palette.isSolid() ? 0.0f : 0.5f);
+    Element name_el = text(name) | bold | color(label_color) |
+                      size(WIDTH, EQUAL, kColorNameColumnWidth);
+    Element kind_el = text(palette.isSolid() ? "纯色" : "渐变") | dim |
+                      size(WIDTH, EQUAL, kPaletteKindColumnWidth);
+
+    Elements swatches;
+    for (int s = 0; s < kSwatchCount; ++s) {
+      const float t = static_cast<float>(s) / (kSwatchCount - 1);
+      swatches.push_back(text("█") | color(palette.colorAt(t)));
+    }
+    return hbox({std::move(name_el), std::move(kind_el),
+                 hbox(std::move(swatches))});
+  }
+
   Element makeSidebar() {
     return vbox({
-               text("配置项") | bold | color(config_.color_scheme) | hcenter,
+               text("配置项") | bold | color(config_.theme_color) | hcenter,
                separator(),
                item_menu_->Render(),
            }) |
@@ -190,7 +231,7 @@ private:
     Elements rows;
     if (selected_ == 0) {
       rows.push_back(hbox({
-          text("默认歌单") | bold | color(config_.color_scheme),
+          text("默认歌单") | bold | color(config_.theme_color),
           filler(),
           text(focused_panel_ == 1 ? "Enter 应用 · Esc 返回"
                                    : "Enter 进入") | dim,
@@ -207,17 +248,31 @@ private:
       } else {
         rows.push_back(right_menu_->Render() | yframe | yflex);
       }
-    } else {
+    } else if (selected_ == 1) {
       rows.push_back(hbox({
-          text("配色主题") | bold | color(config_.color_scheme),
+          text("主题颜色") | bold | color(config_.theme_color),
           filler(),
           text(focused_panel_ == 1 ? "Enter 应用 · Esc 返回"
                                    : "Enter 进入") | dim,
       }));
       rows.push_back(separator());
       rows.push_back(hbox({
-          text("主题") | bold | size(WIDTH, EQUAL, kThemeNameColumnWidth),
-          text("频谱渐变预览") | bold,
+          text("颜色") | bold | size(WIDTH, EQUAL, kColorNameColumnWidth),
+          text("预览") | bold,
+      }));
+      rows.push_back(right_menu_->Render() | yframe | yflex);
+    } else {
+      rows.push_back(hbox({
+          text("可视化配色") | bold | color(config_.theme_color),
+          filler(),
+          text(focused_panel_ == 1 ? "Enter 应用 · Esc 返回"
+                                   : "Enter 进入") | dim,
+      }));
+      rows.push_back(separator());
+      rows.push_back(hbox({
+          text("配色") | bold | size(WIDTH, EQUAL, kColorNameColumnWidth),
+          text("类型") | bold | size(WIDTH, EQUAL, kPaletteKindColumnWidth),
+          text("频谱预览") | bold,
       }));
       rows.push_back(right_menu_->Render() | yframe | yflex);
     }
@@ -246,7 +301,7 @@ public:
     item_option.entries_option.transform = [this](const EntryState &state) {
       Element e = text(state.label);
       if (state.active) {
-        e = e | bold | color(config_.color_scheme);
+        e = e | bold | color(config_.theme_color);
       }
       if (state.focused) {
         e = e | inverted;
@@ -261,7 +316,10 @@ public:
       if (selected_ == 0) {
         return renderPlaylistEntry(state);
       }
-      return renderThemeEntry(state);
+      if (selected_ == 1) {
+        return renderThemeColorEntry(state);
+      }
+      return renderVisualPaletteEntry(state);
     };
     right_option.on_enter = [this] { applyRightSelection(); };
     right_menu_ = Menu(&right_entries_, &right_selected_, right_option);

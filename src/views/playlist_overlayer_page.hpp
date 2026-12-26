@@ -246,7 +246,7 @@ private:
           Tools::makeScrollText(state.label, kOverlayWidth - 8, false, slot),
       });
       if (state.active) {
-        label = label | bold | color(config_.color_scheme);
+        label = label | bold | color(config_.theme_color);
       }
       if (state.focused) {
         label = label | inverted;
@@ -271,7 +271,7 @@ private:
       }
       hint += "  Enter 确认  Esc 取消";
       Element title = text(hint) | bold;
-      title = title | color(playlist_error_.empty() ? config_.color_scheme
+      title = title | color(playlist_error_.empty() ? config_.theme_color
                                                     : Color::Red);
       return window(title, input_->Render() | xflex) |
              size(WIDTH, EQUAL, kOverlayWidth);
@@ -297,7 +297,7 @@ private:
                                 : "↑/↓ 选择  Enter 确认  Esc 关闭") |
                    dim);
     return window(text(picking ? "加入歌单" : "歌曲操作") | bold |
-                      color(config_.color_scheme),
+                      color(config_.theme_color),
                   vbox(std::move(rows))) |
            size(WIDTH, EQUAL, kOverlayWidth);
   }

@@ -4,6 +4,7 @@
 #include "playlist_page.hpp"
 #include "settings_page.hpp"
 #include "welcome_page.hpp"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <ftxui/ftxui.hpp>
@@ -36,46 +37,108 @@ private:
   ftxui::App *app_ = nullptr;
   Component root_;
   bool theme_visible_ = false;
+  int theme_section_ = 0; // 0：主题颜色，1：可视化配色
   int theme_selected_ = 0;
+  int palette_selected_ = 0;
 
   Component makeThemeModal() {
     return Renderer([this] {
-      const auto &list = Config::themes();
+      const auto &colors = Config::themeColors();
+      const auto &palettes = Config::visualPalettes();
+      const bool color_section = (theme_section_ == 0);
+      const int total = color_section ? static_cast<int>(colors.size())
+                                      : static_cast<int>(palettes.size());
+      const int selected =
+          color_section ? theme_selected_ : palette_selected_;
+      constexpr int kMaxVisibleRows = 10;
+      int start = 0;
+      if (total > kMaxVisibleRows) {
+        start = std::clamp(selected - kMaxVisibleRows / 2, 0,
+                           total - kMaxVisibleRows);
+      }
+      const int end = std::min(total, start + kMaxVisibleRows);
+
       Elements lines;
-      lines.push_back(hbox({text("配色主题") | bold | size(WIDTH, EQUAL, 18),
-                            text("频谱渐变预览") | bold}));
+      Element color_tab =
+          text(string(color_section ? "● " : "○ ") + "主题颜色");
+      color_tab = color_section
+                      ? (color_tab | bold | color(config_.theme_color))
+                      : (color_tab | dim);
+      Element palette_tab =
+          text(string(color_section ? "○ " : "● ") + "可视化配色");
+      palette_tab =
+          color_section
+              ? (palette_tab | dim)
+              : (palette_tab | bold | color(config_.visualColorAt(0.5f)));
+      lines.push_back(hbox({std::move(color_tab), text("    "),
+                            std::move(palette_tab), filler(),
+                            text("←/→ 切换分类") | dim}));
       lines.push_back(separator());
-      for (int i = 0; i < static_cast<int>(list.size()); ++i) {
-        const auto &th = list[i];
-        const bool selected = (i == theme_selected_);
-        const string marker = selected ? "▶ " : "  ";
-        const string current =
-            (th.name == config_.color_scheme_name) ? "  ✓ 当前" : "";
-        Element name_el = text(marker + th.name + current) | bold |
-                          color(th.accent) | size(WIDTH, EQUAL, 18);
-        Elements swatches;
-        for (int s = 0; s < 12; ++s) {
-          float t = s / 11.0f;
-          Color c;
-          if (t <= 0.5f) {
-            c = Color::Interpolate(t * 2.0f, th.low, th.mid);
-          } else {
-            c = Color::Interpolate((t - 0.5f) * 2.0f, th.mid, th.high);
+
+      if (color_section) {
+        lines.push_back(hbox({text("颜色") | bold | size(WIDTH, EQUAL, 18),
+                              text("预览") | bold}));
+        for (int i = start; i < end; ++i) {
+          const auto &item = colors[i];
+          const bool focused = (i == selected);
+          const bool current = item.name == config_.theme_color_name;
+          const string marker = focused ? "▶ " : "  ";
+          const string current_tag = current ? "  ✓ 当前" : "";
+          Element name_el = text(marker + item.name + current_tag) | bold |
+                            color(item.color) | size(WIDTH, EQUAL, 18);
+          Elements swatches;
+          for (int s = 0; s < 12; ++s) {
+            swatches.push_back(text("█") | color(item.color));
           }
-          swatches.push_back(text("█") | color(c));
+          Element bar_el = hbox(std::move(swatches));
+          if (focused) {
+            bar_el = bar_el | bold;
+          }
+          lines.push_back(hbox({std::move(name_el), std::move(bar_el)}));
         }
-        Element bar_el = hbox(std::move(swatches));
-        if (selected) {
-          bar_el = bar_el | bold;
+      } else {
+        lines.push_back(hbox({
+            text("配色") | bold | size(WIDTH, EQUAL, 18),
+            text("类型") | bold | size(WIDTH, EQUAL, 8),
+            text("频谱预览") | bold,
+        }));
+        for (int i = start; i < end; ++i) {
+          const auto &palette = palettes[i];
+          const bool focused = (i == selected);
+          const bool current = palette.name == config_.visual_palette_name;
+          const string marker = focused ? "▶ " : "  ";
+          const string current_tag = current ? "  ✓ 当前" : "";
+          const Color label_color =
+              palette.colorAt(palette.isSolid() ? 0.0f : 0.5f);
+          Element name_el = text(marker + palette.name + current_tag) | bold |
+                            color(label_color) | size(WIDTH, EQUAL, 18);
+          Element kind_el = text(palette.isSolid() ? "纯色" : "渐变") | dim |
+                            size(WIDTH, EQUAL, 8);
+          Elements swatches;
+          for (int s = 0; s < 12; ++s) {
+            const float t = static_cast<float>(s) / 11.0f;
+            swatches.push_back(text("█") | color(palette.colorAt(t)));
+          }
+          lines.push_back(hbox({std::move(name_el), std::move(kind_el),
+                                hbox(std::move(swatches))}));
         }
-        lines.push_back(hbox({name_el, bar_el}));
+      }
+
+      if (total > kMaxVisibleRows) {
+        string pager = "  " + to_string(selected + 1) + "/" + to_string(total);
+        if (start > 0) pager += "  ↑ 更多";
+        if (end < total) pager += "  ↓ 更多";
+        lines.push_back(text(pager) | dim | hcenter);
       }
       lines.push_back(separator());
-      lines.push_back(text("当前主题：" + config_.color_scheme_name) | dim);
-      lines.push_back(text("↑/↓ 选择   Enter 应用   Esc / q 取消") | dim |
-                      hcenter);
-      return window(text("配色主题"), vbox(std::move(lines))) |
-             bgcolor(Color::Black) | size(WIDTH, LESS_THAN, 56) | center;
+      lines.push_back(text("当前主题颜色：" + config_.theme_color_name +
+                           "  ·  可视化配色：" + config_.visual_palette_name) |
+                      dim);
+      lines.push_back(
+          text("↑/↓ 选择   ←/→ 切换分类   Enter 应用   Esc / q 取消") |
+          dim | hcenter);
+      return window(text("主题设置"), vbox(std::move(lines))) |
+             bgcolor(Color::Black) | size(WIDTH, LESS_THAN, 60) | center;
     });
   }
 
@@ -129,27 +192,41 @@ public:
         helper_page_.toggle();
         return true;
       }
-      // t：打开/关闭配色主题选择弹层（搜索输入中不拦截）
+      // t：打开/关闭主题设置弹层（搜索输入中不拦截）
       if ((e == Event::Character('t') || e == Event::Character('T')) &&
           !typing_in_search && !helper_page_.isVisible()) {
         if (!theme_visible_) {
+          theme_section_ = 0;
           theme_selected_ = config_.themeIndex();
+          palette_selected_ = config_.visualPaletteIndex();
         }
         theme_visible_ = !theme_visible_;
         return true;
       }
       if (theme_visible_) {
-        const int n = static_cast<int>(Config::themes().size());
-        if (e == Event::ArrowUp) {
-          theme_selected_ = (theme_selected_ - 1 + n) % n;
+        if (e == Event::ArrowLeft || e == Event::ArrowRight ||
+            e == Event::Tab || e == Event::TabReverse) {
+          theme_section_ = 1 - theme_section_;
           return true;
         }
-        if (e == Event::ArrowDown) {
-          theme_selected_ = (theme_selected_ + 1) % n;
+        if (e == Event::ArrowUp || e == Event::ArrowDown) {
+          const int dir = (e == Event::ArrowUp) ? -1 : 1;
+          if (theme_section_ == 0) {
+            const int n = static_cast<int>(Config::themeColors().size());
+            theme_selected_ = (theme_selected_ + dir + n) % n;
+          } else {
+            const int n = static_cast<int>(Config::visualPalettes().size());
+            palette_selected_ = (palette_selected_ + dir + n) % n;
+          }
           return true;
         }
         if (e == Event::Return) {
-          config_.setColorScheme(theme_selected_);
+          if (theme_selected_ != config_.themeIndex()) {
+            config_.setThemeColor(theme_selected_);
+          }
+          if (palette_selected_ != config_.visualPaletteIndex()) {
+            config_.setVisualPalette(palette_selected_);
+          }
           theme_visible_ = false;
           return true;
         }

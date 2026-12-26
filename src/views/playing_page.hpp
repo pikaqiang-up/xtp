@@ -85,7 +85,7 @@ private:
           Element e = Tools::makeScrollText(state.label, kSidebarWidth - 2,
                                             state.focused, i);
           if (i == audio_.playid) {
-            e = e | color(config_.color_scheme);
+            e = e | color(config_.theme_color);
           }
           if (state.focused) {
             e = e | inverted;
@@ -150,11 +150,11 @@ private:
       auto data_col = frame_player_.active() ? frame_player_.bars() : audio_.getVisualizerBars();
       const size_t n = data_col.size();
       for (size_t c = 0; c < n; ++c) {
-        // 横向渐变：最左 low → 中间 mid → 最右 high（每套主题三色）
+        // 横向配色：纯色配色全列同色；渐变配色从左到右在色标间插值
         float t = n > 1 ? static_cast<float>(c) / static_cast<float>(n - 1)
                         : 0.0f;
         v_gauges.push_back(gaugeUp(data_col[c]) |
-                           color(config_.spectrumColor(t)) | flex);
+                           color(config_.visualColorAt(t)) | flex);
       }
       return hbox(std::move(v_gauges)) | flex | border;
     });
@@ -185,7 +185,7 @@ private:
       for (size_t i = 0; i < lyric_lines_.size(); ++i) {
         Element lyric = Tools::makeLyricElement(lyric_lines_[i].lyrc, kLyricsWidth - 2);
         if (i == current) {
-          lyric = lyric | color(config_.color_scheme) | focus;
+          lyric = lyric | color(config_.theme_color) | focus;
         }
         v_lyrics_ros.push_back(std::move(lyric));
       }

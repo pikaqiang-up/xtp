@@ -516,7 +516,7 @@ private:
   Element makeWrappedTitle(const string &content, int width) const {
     Elements rows;
     for (const auto &line : wrapDisplayText(content, width)) {
-      rows.push_back(text(line) | bold | color(config_.color_scheme));
+      rows.push_back(text(line) | bold | color(config_.theme_color));
     }
     return vbox(std::move(rows));
   }
@@ -550,7 +550,7 @@ private:
         e |= reflect(add_playlist_entry_box_);
       }
       if (state.active) {
-        e = e | bold | color(config_.color_scheme);
+        e = e | bold | color(config_.theme_color);
       }
       if (state.focused) {
         e = e | inverted;
@@ -575,7 +575,7 @@ private:
           state.index >= 0 && state.index < static_cast<int>(songs_.size()) &&
           selected_song_ids_.count(songs_[state.index].id) > 0;
       if (state.active) {
-        e = e | bold | color(config_.color_scheme);
+        e = e | bold | color(config_.theme_color);
       }
       if (selected) {
         e = e | inverted;
@@ -592,7 +592,7 @@ private:
       for (int i = 0; i < static_cast<int>(category_entries_.size()); ++i) {
         Element e = text(" " + category_entries_[i] + " ");
         if (i == category_index_) {
-          e = e | bold | color(config_.color_scheme);
+          e = e | bold | color(config_.theme_color);
         }
         if (i < static_cast<int>(category_boxes_.size())) {
           e = e | reflect(category_boxes_[i]);
@@ -601,7 +601,7 @@ private:
       }
       Element search_hint;
       if (search_active_) {
-        search_hint = text(" 搜索：" + search_text_ + "_") | bold | color(config_.color_scheme);
+        search_hint = text(" 搜索：" + search_text_ + "_") | bold | color(config_.theme_color);
       } else if (!selected_song_ids_.empty()) {
         search_hint =
             text(" 按w进行操作 已选中" + to_string(selected_song_ids_.size()) + "首") | dim;
@@ -644,7 +644,7 @@ private:
         const string header_text =
             isSearching() ? ("搜索：" + search_text_) : currentGroupName();
         Element title = Tools::makeScrollText(header_text, title_width, false, kHeaderScrollSlot);
-        rows.push_back(hbox({std::move(title) | bold | color(config_.color_scheme), filler(),
+        rows.push_back(hbox({std::move(title) | bold | color(config_.theme_color), filler(),
                              text(count_text) | dim}));
         rows.push_back(separator());
         if (songs_.empty()) {
@@ -674,7 +674,7 @@ private:
       }
 
       Elements rows;
-      rows.push_back(text("歌曲详情") | bold | color(config_.color_scheme) | hcenter);
+      rows.push_back(text("歌曲详情") | bold | color(config_.theme_color) | hcenter);
       rows.push_back(separator());
       rows.push_back(
           makeWrappedTitle(song->title.empty() ? "未知歌曲" : song->title, info_width));
