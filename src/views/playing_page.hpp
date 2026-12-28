@@ -44,6 +44,9 @@ private:
   Component lyrics_;
   Component progress_bar_;
   Component root_;
+  // 进度条拖动：记录 gauge 的屏幕区域与拖动状态
+  Box progress_gauge_box_{};
+  bool seek_dragging_ = false;
 
   static constexpr float kSpeedSteps[3] = {1.0f, 1.5f, 2.0f};
 
@@ -83,6 +86,62 @@ private:
       target = duration_ms_;
     }
     audio_.seekToMs(static_cast<uint32_t>(target));
+  }
+
+  // 保证 duration_ms_ 对应当前歌曲（切换歌曲后重新取时长）
+  void ensureDuration() {
+    if (audio_.music_list.empty() || audio_.playid >= audio_.music_list.size()) {
+      duration_path_.clear();
+      duration_ms_ = 0;
+      return;
+    }
+    const auto &song = audio_.music_list[audio_.playid];
+    if (song.file_path != duration_path_) {
+      duration_path_ = song.file_path;
+      duration_ms_ = Tools::getSumTimeFromSong(song.file_path);
+    }
+  }
+
+  // 按进度条内的相对位置跳转（0~1）
+  void seekToRatio(float ratio) {
+    ensureDuration();
+    if (duration_ms_ == 0) {
+      return;
+    }
+    ratio = std::clamp(ratio, 0.0f, 1.0f);
+    audio_.seekToMs(static_cast<uint32_t>(ratio * duration_ms_));
+  }
+
+  bool handleMouse(Event event) {
+    const Mouse &m = event.mouse();
+    if (m.motion == Mouse::Pressed && m.button == Mouse::Left &&
+        progress_gauge_box_.Contain(m.x, m.y)) {
+      seek_dragging_ = true;
+      const int width = progress_gauge_box_.x_max - progress_gauge_box_.x_min;
+      if (width > 0) {
+        seekToRatio(static_cast<float>(m.x - progress_gauge_box_.x_min) / width);
+      }
+      return true;
+    }
+    if (!seek_dragging_) {
+      return false;
+    }
+    const int width = progress_gauge_box_.x_max - progress_gauge_box_.x_min;
+    if (m.motion == Mouse::Released) {
+      // Windows Terminal 会合并拖动过程中的 Moved 事件，松开时按最终位置兜底一次
+      if (m.button == Mouse::Left && width > 0) {
+        seekToRatio(static_cast<float>(m.x - progress_gauge_box_.x_min) / width);
+      }
+      seek_dragging_ = false;
+      return true;
+    }
+    if (m.motion == Mouse::Moved) {
+      if (width > 0) {
+        seekToRatio(static_cast<float>(m.x - progress_gauge_box_.x_min) / width);
+      }
+      return true;
+    }
+    return false;
   }
 
   void rebuildSidebar() {
@@ -223,7 +282,8 @@ private:
         return hbox({text(frame_status_ + " ") | color(Color::Yellow),
                      text(speed_buf) | color(Color::Cyan),
                      text(mode_text) | color(Color::Magenta),
-                     text("0%") | size(WIDTH, EQUAL, 3), gaugeRight(0)});
+                     text("0%") | size(WIDTH, EQUAL, 3),
+                     gaugeRight(0) | reflect(progress_gauge_box_)});
       }
 
       const auto &play_now = audio_.music_list[audio_.playid];
@@ -243,7 +303,8 @@ private:
                    text(speed_buf) | color(Color::Cyan),
                    text(mode_text) | color(Color::Magenta),
                    text(to_string(data_progress) + "%") | size(WIDTH, EQUAL, 3),
-                   gaugeRight(data_progress / 100.0f)});
+                   gaugeRight(data_progress / 100.0f) |
+                       reflect(progress_gauge_box_)});
     });
   }
 
@@ -270,6 +331,10 @@ public:
                           progress_bar_->Render() | size(HEIGHT, EQUAL, 1)}));
     });
     root_ = root_ | CatchEvent([this](Event e) {
+      // 鼠标点击/拖动底部进度条跳转
+      if (e.is_mouse() && handleMouse(e)) {
+        return true;
+      }
       if (e == Event::Character(' ')) {
         audio_.toggle();
         return true;
